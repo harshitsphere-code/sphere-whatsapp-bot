@@ -35,6 +35,10 @@ jobs:
         run: |
           git config user.name "Sphere Bot"
           git config user.email "bot@syahi.online"
-          git add wa_sent_leads.csv
-          git diff --quiet && git diff --staged --quiet || git commit -m "Update WhatsApp outreach log"
-          git push
+          if [ -f wa_sent_leads.csv ]; then
+            git add wa_sent_leads.csv
+            git diff --quiet && git diff --staged --quiet || git commit -m "Update WhatsApp outreach log"
+            git push
+          else
+            echo "No wa_sent_leads.csv created in this run; skipping commit."
+          fi
