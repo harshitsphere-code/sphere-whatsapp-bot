@@ -8,8 +8,9 @@ import requests
 YOUTUBE_API_KEY = os.environ["YOUTUBE_API_KEY"]
 WA_TOKEN = os.environ["WHATSAPP_ACCESS_TOKEN"]
 WA_PHONE_ID = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "1431442013395638")
-WA_TEMPLATE = os.environ.get("WHATSAPP_TEMPLATE_NAME", "order_confirmation")
+WA_TEMPLATE = os.environ.get("WHATSAPP_TEMPLATE_NAME", "hello_world")
 WA_LANG = os.environ.get("WHATSAPP_TEMPLATE_LANG", "en_US")
+TEST_RECIPIENT = os.getenv("TEST_RECIPIENT", "").strip()
 
 DAILY_WA_LIMIT = int(os.getenv("DAILY_WA_LIMIT", "10"))
 LOG_FILE = "wa_sent_leads.csv"
@@ -46,7 +47,7 @@ def extract_phone(text):
 
 
 def find_channels(query, max_results=40):
-    r = requests.get(
+    resp = requests.get(
         "https://www.googleapis.com/youtube/v3/search",
         params={
             "part": "snippet",
@@ -57,14 +58,17 @@ def find_channels(query, max_results=40):
             "key": YOUTUBE_API_KEY,
         },
         timeout=15,
-    ).json()
-    return [i["snippet"]["channelId"] for i in r.get("items", [])]
+    )
+    data = resp.json()
+    if resp.status_code >= 400 or "error" in data:
+        raise RuntimeError(f"YouTube Search API error ({resp.status_code}): {data}")
+    return [i["snippet"]["channelId"] for i in data.get("items", []) if "snippet" in i]
 
 
 def get_channels(channel_ids):
     if not channel_ids:
         return []
-    r = requests.get(
+    resp = requests.get(
         "https://www.googleapis.com/youtube/v3/channels",
         params={
             "part": "snippet,statistics",
@@ -72,8 +76,11 @@ def get_channels(channel_ids):
             "key": YOUTUBE_API_KEY,
         },
         timeout=15,
-    ).json()
-    return r.get("items", [])
+    )
+    data = resp.json()
+    if resp.status_code >= 400 or "error" in data:
+        raise RuntimeError(f"YouTube Channels API error ({resp.status_code}): {data}")
+    return data.get("items", [])
 
 
 def send_wa_template(to_phone):
@@ -99,13 +106,30 @@ def send_wa_template(to_phone):
 
 def run():
     sent = load_sent()
+
+    if TEST_RECIPIENT:
+        clean_test = re.sub(r"\D", "", TEST_RECIPIENT)
+        if len(clean_test) == 10:
+            clean_test = f"91{clean_test}"
+        send_wa_template(clean_test)
+        save_sent(clean_test, "Test Recipient")
+        print(f"[TEST] Sent WA to +{clean_test}")
+        return
+
     count = 0
     random.shuffle(SEARCH_QUERIES)
 
     for q in SEARCH_QUERIES:
         if count >= DAILY_WA_LIMIT:
             break
-        for ch in get_channels(find_channels(q)):
+        try:
+            channel_ids = find_channels(q)
+            channels = get_channels(channel_ids)
+        except Exception as e:
+            print(f"Query '{q}' failed: {e}")
+            continue
+
+        for ch in channels:
             if count >= DAILY_WA_LIMIT:
                 break
             subs = int(ch.get("statistics", {}).get("subscriberCount", 0))
@@ -128,6 +152,8 @@ def run():
                     time.sleep(random.randint(45, 90))
             except Exception as e:
                 print(f"Skipped {name}: {e}")
+
+    print(f"Run complete. Total WhatsApp messages sent: {count}")
 
 
 if __name__ == "__main__":
