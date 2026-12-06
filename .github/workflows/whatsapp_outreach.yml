@@ -1,0 +1,40 @@
+name: Sphere WhatsApp Outreach
+
+on:
+  schedule:
+    - cron: '0 */4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  wa-outreach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install requests
+        run: pip install requests
+
+      - name: Run WhatsApp Bot
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          WHATSAPP_ACCESS_TOKEN: ${{ secrets.WHATSAPP_ACCESS_TOKEN }}
+          WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
+          WHATSAPP_TEMPLATE_NAME: ${{ secrets.WHATSAPP_TEMPLATE_NAME }}
+          DAILY_WA_LIMIT: "10"
+        run: python sphere_whatsapp.py
+
+      - name: Save Sent WhatsApp Leads
+        run: |
+          git config user.name "Sphere Bot"
+          git config user.email "bot@syahi.online"
+          git add wa_sent_leads.csv
+          git diff --quiet && git diff --staged --quiet || git commit -m "Update WhatsApp outreach log"
+          git push
